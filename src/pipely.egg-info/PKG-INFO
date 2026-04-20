@@ -1,0 +1,129 @@
+Metadata-Version: 2.4
+Name: pipely
+Version: 0.1.0
+Summary: Reusable fine-tuning pipeline: fetch -> prepare -> train -> export
+Author: pipely
+License: MIT
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: pyyaml>=6.0
+Provides-Extra: cuda
+Requires-Dist: transformers; extra == "cuda"
+Requires-Dist: datasets; extra == "cuda"
+Requires-Dist: peft; extra == "cuda"
+Requires-Dist: accelerate; extra == "cuda"
+Requires-Dist: trl; extra == "cuda"
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
+
+# pipely
+
+Reusable fine-tuning pipeline framework. One YAML, one `main.py`, four stages:
+
+```
+fetch(cfg.fetch)          # clone / copy raw data
+prepare_data(cfg.prepare) # build CPT + SFT JSONL
+train(cfg.train)          # LoRA fine-tune (Unsloth / MLX / HF)
+export(cfg.export)        # GGUF + Ollama modelfile
+```
+
+## Install
+
+```bash
+pip install -e /home/santa/aworkspace/pipely
+# optional extras (pick the one for your backend)
+pip install -e '/home/santa/aworkspace/pipely[cuda]'
+```
+
+MLX on Mac and Unsloth on Windows/Linux-CUDA are installed separately in the
+downstream project — pipely only shells out to them.
+
+## Usage
+
+From Python:
+
+```python
+from pathlib import Path
+from pipely import load_config, fetch, prepare_data, train, export
+
+cfg = load_config(Path("pipeline.yaml"))
+fetch(cfg.fetch)
+prepare_data(cfg.prepare, mode="cpt")
+prepare_data(cfg.prepare, mode="sft")
+train(cfg.train)
+export(cfg.export)
+```
+
+Or from the CLI:
+
+```bash
+pipely pipeline.yaml                    # run all stages
+pipely pipeline.yaml --stage fetch      # run a single stage
+pipely pipeline.yaml --stage prepare    # runs cpt + sft (whichever are configured)
+pipely pipeline.yaml --stage train --dry-run
+```
+
+## Pipeline YAML shape
+
+```yaml
+workspace: .
+
+project:
+  name: songllama
+
+fetch:
+  raw_dir: data/raw
+  sources:
+    - { type: copy_file, source: songs_db.csv, dest: songs_db.csv }
+    # - { type: github, repo: org/repo, depth: 1 }
+    # - { type: files,  source: /some/path, pattern: "**/*.md" }
+
+prepare:
+  processed_dir: data/processed
+  sft:
+    source: { type: csv, path: data/raw/songs_db.csv }
+    template:
+      system: "..."
+      user: "Song: {title}..."
+      assistant: "{emotion}"
+    train_ratio: 0.9
+    seed: 42
+
+train:
+  backend: unsloth            # unsloth | mlx | hf
+  model: { name: unsloth/gemma-3-4b-it, max_seq_length: 2048 }
+  lora:  { r: 16, alpha: 16, dropout: 0 }
+  phases:
+    - { name: sft, data: data/processed/songs_sft_train.jsonl,
+        epochs: 3, learning_rate: 2.0e-4, batch_size: 2, grad_accum_steps: 4,
+        weight_decay: 0.095,
+        warmdown: { type: linear, final_fraction: 0.72 },
+        ema:      { decay: 0.9965 } }
+  seeds: [42]
+  output_dir: output/checkpoints
+  record_dir: records
+
+export:
+  formats: [gguf]
+  quantization: q4_K_M
+  ollama: { model_name: songllama-emotions }
+```
+
+## Ideas inherited from parameter-golf
+
+- **Records directory** — every training run writes a dated folder
+  (`records/2026-04-19_songllama_sft_seed42/`) with `README.md`,
+  `config.yaml`, `train.log`, `results.json`. Solves the "I forget
+  between projects" problem.
+- **Linear LR warmdown** — optional final-fraction decay to 0
+  (`warmdown.final_fraction: 0.72` by default, parameter-golf's baseline).
+- **Weight EMA** — optional `ema.decay: 0.9965` wrapper for LoRA adapters.
+- **Multi-seed runs** — `seeds: [42, 314, 999]` runs three trainings and
+  the record aggregates mean/std of val loss.
+- **Parameter-golf-tuned baseline hyperparams** (WD=0.095, etc.) as
+  opt-in defaults when unset.
+
+The from-scratch-pretraining-only ideas from parameter-golf — MuonEq-R,
+int6 GPTQ, depth recurrence, SP8192 tokenizer, test-time training —
+are **not** included: they don't transfer to LoRA fine-tuning of a
+pretrained 4B model.

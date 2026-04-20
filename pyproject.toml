@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pipely"
+version = "0.1.0"
+description = "Reusable fine-tuning pipeline: fetch -> prepare -> train -> export"
+requires-python = ">=3.10"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "pipely" }]
+dependencies = [
+  "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+cuda = ["transformers", "datasets", "peft", "accelerate", "trl"]
+dev  = ["pytest"]
+
+[project.scripts]
+pipely = "pipely.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
