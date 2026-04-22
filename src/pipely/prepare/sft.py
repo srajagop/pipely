@@ -1,8 +1,9 @@
 """SFT JSONL builder: ShareGPT-style `{"conversations": [...]}` rows.
 
-Supports two sources:
-  - CSV: one row per CSV line. Template placeholders use column names.
+Supports three source types:
+  - csv: one row per CSV line. Template placeholders use column names.
   - files: one row per file. Placeholders: `path`, `name`, `content`.
+  - jsonl: load pre-existing ShareGPT-format JSONL as-is (handwritten pairs, etc.).
 """
 from __future__ import annotations
 

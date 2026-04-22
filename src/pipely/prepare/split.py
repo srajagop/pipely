@@ -1,15 +1,32 @@
-"""Shared JSONL write + train/val split."""
+"""Shared JSONL read/write + train/val split."""
 from __future__ import annotations
 
 import json
 import logging
 import random
 from pathlib import Path
-from typing import Sequence, TypeVar
+from typing import Any, Sequence, TypeVar
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+def load_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        raise FileNotFoundError(f"jsonl not found: {path}")
+    rows: list[dict[str, Any]] = []
+    with path.open("r", encoding="utf-8") as f:
+        for i, line in enumerate(f, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError as e:
+                logger.warning("jsonl %s line %d: %s", path, i, e)
+    logger.info("loaded %d rows from %s", len(rows), path)
+    return rows
 
 
 def save_jsonl(rows: Sequence[dict], path: Path) -> None:
